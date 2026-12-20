@@ -13,7 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-import pfl_app as P
+import pflapp2 as P
 
 INK, MUTED, CARD, LINE = P.INK, P.MUTED, P.CARD, P.LINE
 ACCENT, GOOD, HEAD = P.ACCENT, P.GOOD, P.HEAD
