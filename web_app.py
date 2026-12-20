@@ -1,6 +1,6 @@
 """
 PFL Work-Plan Scheduler - web version of the desktop GUI (Streamlit).
-Uses all the logic of pfl_app.py (keep it and pfl_schedule_fast1.lp in the same folder).
+Uses all the logic of pflapp2.py (keep it and pfl_schedule_fast1.lp in the same folder).
 
 Run locally :  streamlit run web_app.py
 """
@@ -13,7 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-import pfl_app as P
+import pflapp2 as P
 
 INK, MUTED, CARD, LINE = P.INK, P.MUTED, P.CARD, P.LINE
 ACCENT, GOOD, HEAD = P.ACCENT, P.GOOD, P.HEAD
