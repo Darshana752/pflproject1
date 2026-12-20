@@ -1,6 +1,6 @@
 """
 PFL Work-Plan Scheduler - web version of the desktop GUI (Streamlit).
-Uses all the logic of pflapp2.py (keep it and pfl_schedule_fast1.lp in the same folder).
+Uses all the logic of pfl_app.py (keep it and pfl_schedule_fast1.lp in the same folder).
 
 Run locally :  streamlit run web_app.py
 """
@@ -13,7 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-import pflapp2 as P
+import pfl_app as P
 
 INK, MUTED, CARD, LINE = P.INK, P.MUTED, P.CARD, P.LINE
 ACCENT, GOOD, HEAD = P.ACCENT, P.GOOD, P.HEAD
@@ -85,6 +85,7 @@ S.setdefault("status", "Import your order sheet (CSV / XLSX) or add orders, "
 
 def reset_plan():
     S.plan_rows, S.summary, S.skipped = [], [], []
+    S.xlsx = None
 
 
 def cust_of(o):
@@ -113,12 +114,14 @@ if up is not None:
                 sheet = sb.selectbox("Sheet that holds the orders", names)
         except Exception as e:              # pylint: disable=broad-exception-caught
             sb.error(str(e))
-    if sb.button("Load this file", use_container_width=True):
+    _key = (up.name, up.size, sheet)
+    if S.get("loaded_key") != _key:          # load automatically when a file is chosen
         try:
             headers, rows = P.read_table(tmp_path, sheet)
             S.headers = headers
             S.orders = [P.make_order(r) for r in rows]
             reset_plan()
+            S.loaded_key = _key
             S.status = f"{len(S.orders)} orders loaded."
         except Exception as e:              # pylint: disable=broad-exception-caught
             sb.error(f"Import failed: {e}")
@@ -187,6 +190,7 @@ if run:
                 S.plan_rows, S.summary = P.build_plan(
                     planned, out["assign"], MACHINES)
                 S.skipped = [o for o in S.orders if o["skip"]]
+                S.xlsx = None
                 flag = "optimal" if out["optimal"] else "balanced"
                 S.status = (f"Plan ready in {time.time() - t0:.1f} s ({flag}): "
                             f"{len(S.plan_rows)} orders on "
@@ -241,7 +245,15 @@ else:
     cust_filter = None
     st.caption("Customers appear here once orders are loaded.")
 
-st.caption(S.status)
+if S.summary:
+    st.success(S.status)
+    st.dataframe(pd.DataFrame([{
+        "Machine": P.machine_label(s["machine"]), "Colours": s["cap"],
+        "References": s["refs"], "SOs": s["sos"],
+        "Hours": round(s["minutes"] / 60, 1)} for s in S.summary]),
+        use_container_width=True, hide_index=True)
+else:
+    st.caption(S.status)
 
 
 def passes(o, text=""):
@@ -251,6 +263,8 @@ def passes(o, text=""):
 
 
 def tint_df(df, custs):
+    if len(df) > 1500:                       # styling huge tables is slow
+        return df
     bg = {i: P.blend(colour_of(c), "#FFFFFF", 0.78)
           for i, c in zip(df.index, custs)}
     return df.style.apply(
@@ -260,8 +274,11 @@ def tint_df(df, custs):
 view_plan = [p for p in S.plan_rows if cust_filter in (
     None, cust_of(p["order"]))]
 
-tabs = st.tabs(["Orders", "Work plan", "Machine charts",
-               "Timeline", "Not planned"])
+_base = ["Orders", "Work plan", "Machine charts", "Timeline", "Not planned"]
+_shown = (["Work plan", "Machine charts", "Timeline", "Orders", "Not planned"]
+          if S.plan_rows else _base)
+_t = dict(zip(_shown, st.tabs(_shown)))
+tabs = [_t[n] for n in _base]
 
 # ------------------------------------------------------------------ Orders
 with tabs[0]:
@@ -305,22 +322,27 @@ with tabs[1]:
         st.info("Press Generate work plan in the sidebar.")
 
     if S.plan_rows:
-        heads, xrows = P.export_table(S.plan_rows, S.skipped, S.headers)
-        ms = list(MACHINES)
-        data = {}
-        for p in S.plan_rows:
-            data.setdefault(cust_of(p["order"]), {m: 0.0 for m in ms})[p["machine"]] += \
-                p["order"]["minutes"] / 60
-        matrix = (["Customer"] + [P.machine_label(m) for m in ms] + ["Total hours"],
-                  [[c] + [round(data[c][m], 1) for m in ms] + [round(sum(data[c].values()), 1)]
-                   for c in sorted(data, key=lambda n: (n == NO_CUST, n))])
-        out_path = os.path.join(tempfile.gettempdir(), "PFL_work_plan.xlsx")
-        P.write_table(out_path, heads, xrows,
-                      tint=lambda c: P.blend(
-                          colour_of(c or NO_CUST), "#FFFFFF", 0.78),
-                      matrix=matrix)
-        with open(out_path, "rb") as fh:
-            st.download_button("Export plan (.xlsx, coloured by customer)", fh.read(),
+        if st.button("Prepare Excel export"):
+            heads, xrows = P.export_table(S.plan_rows, S.skipped, S.headers)
+            ms = list(MACHINES)
+            data = {}
+            for p in S.plan_rows:
+                data.setdefault(cust_of(p["order"]), {m: 0.0 for m in ms})[p["machine"]] += \
+                    p["order"]["minutes"] / 60
+            matrix = (["Customer"] + [P.machine_label(m) for m in ms] + ["Total hours"],
+                      [[c] + [round(data[c][m], 1) for m in ms]
+                       + [round(sum(data[c].values()), 1)]
+                       for c in sorted(data, key=lambda n: (n == NO_CUST, n))])
+            out_path = os.path.join(
+                tempfile.gettempdir(), "PFL_work_plan.xlsx")
+            P.write_table(out_path, heads, xrows,
+                          tint=lambda c: P.blend(
+                              colour_of(c or NO_CUST), "#FFFFFF", 0.78),
+                          matrix=matrix)
+            with open(out_path, "rb") as fh:
+                S.xlsx = fh.read()
+        if S.get("xlsx"):
+            st.download_button("Download plan (.xlsx, coloured by customer)", S.xlsx,
                                file_name="PFL_work_plan.xlsx", type="primary",
                                mime="application/vnd.openxmlformats-officedocument."
                                     "spreadsheetml.sheet")
