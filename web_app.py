@@ -2,7 +2,7 @@ import os
 import tempfile
 import pandas as pd
 import streamlit as st
-import pfl_app as P
+import pflapp2 as P
 
 st.set_page_config(page_title="PFL Work-Plan Scheduler", layout="wide")
 st.title("PFL Work-Plan Scheduler")
